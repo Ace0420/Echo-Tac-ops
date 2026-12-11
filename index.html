@@ -52,6 +52,10 @@
          missing, only the "narrator on" feature goes away. -->
     <script src="echo-narrator-core.js"></script>
 
+    <!-- The shared hub link: "hub" goes back to the Echo Hub, "donate"
+         opens the donation page. The same file is in every Echo game. -->
+    <script src="echo-hub-link.js"></script>
+
     <script>
         // ============================================================
         // ECHO: TACTICAL OPS - CAMPAIGN EDITION
@@ -808,7 +812,8 @@
                 'Repeat, to hear the last thing again.',
                 'Overwatch off, or overwatch on, for the radio remarks.',
                 'Narrator on, to let Overwatch describe each mission site in fresh words. That needs a one time download, shared by all Echo games.',
-                'Reset career, to start over from nothing.'
+                'Reset career, to start over from nothing.',
+                hubLink ? hubLink.helpLine() : ''
             ]);
         }
 
@@ -1026,6 +1031,7 @@
             else if (game.stage === 'entry') lines.push(ENTRY_PROMPT);
             else lines.push('In a fight you can say: fire, cover, grenade, medkit, reload, or suppress.');
             lines.push('Any time, say status, gear, repeat, or abort mission.');
+            if (hubLink) lines.push(hubLink.helpLine());
             say(lines);
         }
 
@@ -1357,8 +1363,23 @@
         // PART 9: COMMAND ROUTER AND STARTUP
         // ============================================================
 
+        // The shared hub link: hub, and donate.
+        const hubLink = window.EchoHubLink || null;
+        if (hubLink) {
+            hubLink.init({
+                say: function (text) { say(text); },
+                isBusy: function () { return game.screen === 'mission'; }
+            });
+        }
+
         function processCommand(spoken) {
             const command = plain(spoken);
+
+            // Back to the Echo Hub, or donate. Checked first so it works on every screen.
+            if (hubLink && hubLink.isCommand(command)) {
+                hubLink.handleCommand(command);
+                return;
+            }
 
             // The shared AI narrator: narrator on, narrator off, narrator status.
             if (narratorCore) {

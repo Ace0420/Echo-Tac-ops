@@ -62,6 +62,9 @@ Overwatch is your handler on the radio, and has opinions. Say "overwatch off" to
 ### AI Narrator (optional)
 Say "narrator on" and a small language model on your own device writes a fresh line about each mission site, in Overwatch's voice. It needs a one-time download of about 270 MB. The download and the on/off choice are shared with the other Echo games, so if you already turned the narrator on in Echo Dungeon, it is already here. Say "narrator off" to stop it and "narrator status" to check on it.
 
+### Echo Hub and Donations
+Say "hub" to go back to the Echo Hub and pick another game. During a mission it asks first, so you never lose a mission by accident. Say "donate" to hear how to support the games. Echo games are free and always will be, and nothing about you is tracked. Screen reader users also get a hidden "Back to the Echo Hub" link.
+
 ## Weapons
 - Carbine - balanced, and free
 - Submachine gun - quiet, good for stealth

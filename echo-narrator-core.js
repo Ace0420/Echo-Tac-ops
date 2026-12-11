@@ -37,21 +37,28 @@
     // NARRATOR CORE SECTION 1: SETTINGS
     // Swap modelRepo and modelFile to use a different model, such
     // as Flowers once there is a GGUF file of it on Hugging Face.
+    // Also update modelSizeSpoken, and skipThinking if the new model
+    // does not think out loud.
     // ------------------------------------------------------------
 
     var WLLAMA_BASE = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@2.3.7/esm/';
 
     var CONFIG = {
-        modelRepo: 'unsloth/SmolLM2-360M-Instruct-GGUF',
-        modelFile: 'SmolLM2-360M-Instruct-Q4_K_M.gguf',
-        modelSizeSpoken: '270 megabytes',
+        // Qwen3 1.7B, Apache 2.0. Replaced SmolLM2 360M in December 2026.
+        modelRepo: 'unsloth/Qwen3-1.7B-GGUF',
+        modelFile: 'Qwen3-1.7B-Q4_K_M.gguf',
+        modelSizeSpoken: '1.1 gigabytes',
+        // Qwen3 can "think out loud" before it answers. This skips that,
+        // so it goes straight to the line. Set false for models without it.
+        skipThinking: true,
         engineUrl: WLLAMA_BASE + 'index.js',
         wasmSingle: WLLAMA_BASE + 'single-thread/wllama.wasm',
         wasmMulti: WLLAMA_BASE + 'multi-thread/wllama.wasm',
         contextSize: 2048,
         maxTokens: 48,
         triesPerRoom: 3,
-        storageKey: 'echoDungeon_narrator'
+        storageKey: 'echoDungeon_narrator',
+        modelKey: 'echoNarrator_model'      // which model file this device has downloaded
     };
 
     // ------------------------------------------------------------
@@ -93,6 +100,17 @@
 
     function writePreference(value) {
         try { localStorage.setItem(CONFIG.storageKey, value); } catch (e) { /* ignore */ }
+    }
+
+    // True once this device has downloaded the model named in CONFIG.
+    // Players who had the old, smaller model are asked again before the
+    // bigger download.
+    function hasCurrentModel() {
+        try { return localStorage.getItem(CONFIG.modelKey) === CONFIG.modelFile; } catch (e) { return false; }
+    }
+
+    function rememberCurrentModel() {
+        try { localStorage.setItem(CONFIG.modelKey, CONFIG.modelFile); } catch (e) { /* ignore */ }
     }
 
     // Returns a spoken reason the narrator cannot run here, or '' if it can.
@@ -164,6 +182,7 @@
             }
             narrator.state = 'ready';
             writePreference('on');
+            rememberCurrentModel();
             narrator.pendingNotice = 'The narrator is fully awake now. Try to contain your excitement.';
             if (hooks.onReady) hooks.onReady();
         }).catch(function (err) {
@@ -185,7 +204,14 @@
         if (narrator.bootChecked) return;
         narrator.bootChecked = true;
         if (readPreference() === 'on' && narrator.state === 'off' && !cannotRunReason()) {
-            startLoading();
+            if (hasCurrentModel()) {
+                startLoading();
+            } else {
+                // The narrator was on with the old model. The new one is a
+                // bigger download, so wait for the player to ask for it.
+                narrator.pendingNotice = 'The narrator has a bigger brain now. It needs a one time download of about ' +
+                    CONFIG.modelSizeSpoken + '. Say narrator on whenever you would like it.';
+            }
         }
     }
 
@@ -208,7 +234,7 @@
             sayLine(problem);
             return;
         }
-        var downloadedBefore = readPreference() !== null;
+        var downloadedBefore = readPreference() !== null && hasCurrentModel();
         if (!downloadedBefore && !confirmed && !narrator.awaitingConfirm) {
             narrator.awaitingConfirm = true;
             sayLine('The narrator is an optional storyteller that runs entirely on your own device. ' +
@@ -310,6 +336,28 @@
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
+    // Asks the model for an answer. With skipThinking, the model's
+    // "thinking out loud" part is filled in as empty, so it answers
+    // straight away.
+    function askModel(engine, messages, options) {
+        if (!CONFIG.skipThinking) return engine.createChatCompletion(messages, options);
+        return engine.formatChat(messages, true).then(function (prompt) {
+            return engine.createCompletion(prompt + '<think>\n\n</think>\n\n', options);
+        });
+    }
+
+    // Tidies what the model wrote before a game checks it: drops any
+    // thinking text, and turns fancy dashes, quotes and dots into plain
+    // ones, so good lines are not thrown away for a single character.
+    function tidy(raw) {
+        if (typeof raw !== 'string') return raw;
+        return raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/<\/?think>/g, '')
+            .replace(/\s*[\u2014\u2013]\s*/g, ', ')
+            .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+            .replace(/\u2026/g, '...')
+            .trim();
+    }
+
     // job.messages   what to ask (see buildMessages)
     // job.clean      checks the answer and returns the line, or ''
     // job.onText     called with a good line
@@ -331,11 +379,11 @@
         var engineAtStart = narrator.engine;
         var attempt;
         try {
-            attempt = narrator.engine.createChatCompletion(job.messages, {
+            attempt = askModel(narrator.engine, job.messages, {
                 nPredict: CONFIG.maxTokens,
                 useCache: true,
                 sampling: { temp: 0.8, top_k: 40, top_p: 0.9, penalty_repeat: 1.1 }
-            }).then(job.clean);
+            }).then(tidy).then(job.clean);
         } catch (e) {
             attempt = Promise.reject(e);
         }

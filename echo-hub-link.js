@@ -29,7 +29,7 @@
     if (window.EchoHubLink) return;   // already loaded
 
     var SETTINGS = {
-        hubUrl: 'https://ace0420.github.io/echo-hub-and-launcher-/',
+        hubUrl: 'https://ace0420.github.io/Echo-Hub-and-launcher-/',
         hubName: 'Echo Hub',
         donateUrl: ''
     };

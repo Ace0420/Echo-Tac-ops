@@ -110,8 +110,12 @@
     function isCommand(heardText) {
         var said = plain(heardText);
         if (heardAny(said, HUB_WORDS) || heardAny(said, DONATE_WORDS)) return true;
-        // A bare "yes" or "no" right after a question this file asked.
-        if (pending && (heardAny(said, YES_WORDS) || heardAny(said, NO_WORDS)) && said.trim().split(' ').length <= 3) return true;
+        // A bare "yes" or "no" right after a question this file asked. Nothing else
+        // in the sentence, so "go north" is never taken as "yes, leave the game".
+        if (pending && /^(yes|yeah|yep|confirm|okay|ok|sure|no|nope|cancel|stay|never ?mind)( (please|thanks|thank you))?$/.test(said.trim())) return true;
+        // Any other command means the player moved on, so the question is dropped.
+        // A "yes" later on is then an answer to the game, not to this file.
+        pending = '';
         return false;
     }
 

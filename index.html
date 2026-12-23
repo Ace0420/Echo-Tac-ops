@@ -52,6 +52,14 @@
          missing, only the "narrator on" feature goes away. -->
     <script src="echo-narrator-core.js"></script>
 
+    <!-- The shared hub link: "hub" goes back to the Echo Hub, "donate"
+         opens the donation page. The same file is in every Echo game. -->
+    <script src="echo-hub-link.js"></script>
+
+    <!-- Saves by name, so several people can share one phone. The same file
+         is in every Echo game that has it. The game works without it. -->
+    <script src="echo-saves.js"></script>
+
     <script>
         // ============================================================
         // ECHO: TACTICAL OPS - CAMPAIGN EDITION
@@ -432,6 +440,7 @@
             } catch (e) {
                 // Saving is best effort. The game carries on without it.
             }
+            if (saves) saves.keep();
         }
 
         const game = {
@@ -773,16 +782,17 @@
             prepareSiteLines();
         }
 
-        function baseWelcome() {
+        // before: lines to say first, like "Welcome back, Bob!"
+        function baseWelcome(before) {
             const next = MISSIONS[nextMissionIndex()];
             const allDone = MISSIONS.every(m => profile.completed[m.id]);
-            const lines = [];
+            const lines = (before || []).slice();
             if (profile.missionsRun === 0) {
                 lines.push('Echo. Tactical Ops.');
                 lines.push('You are a special operations soldier. Finish missions to earn credits, then spend them in the armory on new weapons and upgrades.');
                 lines.push('Your first mission is ' + next.name + '.');
             } else {
-                lines.push('Welcome back, operator. You have ' + plural(profile.credits, 'credit', 'credits') + '.');
+                lines.push((before ? '' : 'Welcome back, ' + ((saves && saves.name()) || 'operator') + '. ') + 'You have ' + plural(profile.credits, 'credit', 'credits') + '.');
                 lines.push(allDone ? 'Every mission is complete. You can replay any of them for half pay.' : 'Your next mission is ' + next.name + '.');
             }
             goToBase(lines);
@@ -904,7 +914,9 @@
                 'Repeat, to hear the last thing again.',
                 'Overwatch off, or overwatch on, for the radio remarks.',
                 'Narrator on, to let Overwatch describe each mission site in fresh words. That needs a one time download, shared by all Echo games.',
-                'Reset career, to start over from nothing.'
+                'Reset career, to start over from nothing.',
+                saves ? saves.helpLine() : '',
+                hubLink ? hubLink.helpLine() : ''
             ]);
         }
 
@@ -1122,6 +1134,7 @@
             else if (game.stage === 'entry') lines.push(ENTRY_PROMPT);
             else lines.push('In a fight you can say: fire, cover, grenade, medkit, reload, or suppress.');
             lines.push('Any time, say status, gear, repeat, or abort mission.');
+            if (hubLink) lines.push(hubLink.helpLine());
             say(lines);
         }
 
@@ -1453,8 +1466,46 @@
         // PART 9: COMMAND ROUTER AND STARTUP
         // ============================================================
 
+        // The shared hub link: hub, and donate.
+        const hubLink = window.EchoHubLink || null;
+        if (hubLink) {
+            hubLink.init({
+                say: function (text) { say(text); },
+                isBusy: function () { return game.screen === 'mission'; }
+            });
+        }
+
+        // Saves by name. The profile stays where it always was (SAVE_KEY),
+        // and echo-saves.js keeps a copy of it for each name.
+        const saves = window.EchoSaves ? window.EchoSaves.create({
+            id: 'tacops',
+            say: function (lines) { say(lines); },
+            take: function () { return JSON.parse(JSON.stringify(profile)); },
+            put: function (data) {
+                profile = freshProfile();
+                if (data) {
+                    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+                    loadProfile();      // also checks that everything in it makes sense
+                }
+                localStorage.setItem(SAVE_KEY, JSON.stringify(profile));
+            },
+            started: function () { return profile.missionsRun > 0 || profile.credits > 0; },
+            about: function (data) {
+                const done = MISSIONS.filter(m => data.completed && data.completed[m.id]).length;
+                return plural(Number(data.credits) || 0, 'credit', 'credits') + ', ' + plural(done, 'mission', 'missions') + ' complete';
+            },
+            busy: function () { return game.screen === 'mission' ? 'Finish this mission first, or say abort mission.' : ''; },
+            open: function (lines) { baseWelcome(lines); }
+        }) : null;
+
         function processCommand(spoken) {
             const command = plain(spoken);
+
+            // Back to the Echo Hub, or donate. Checked first so it works on every screen.
+            if (hubLink && !(saves && saves.confirming()) && hubLink.isCommand(command)) {
+                hubLink.handleCommand(command);
+                return;
+            }
 
             // The shared AI narrator: narrator on, narrator off, narrator status.
             if (narratorCore) {
@@ -1464,6 +1515,15 @@
                     return;
                 }
                 prepareSiteLines();
+            }
+
+            // Saves by name: save, load, list saves, delete save, new player.
+            if (saves && saves.waiting() && heard(command, ['repeat', 'say again', 'say that again', 'come again'])) {
+                return say(game.lastReport);
+            }
+            if (saves && saves.handle(spoken)) {
+                game.confirmReset = false;
+                return;
             }
 
             // Commands that work everywhere.
@@ -1504,6 +1564,7 @@
                 // until it has been touched.
                 game.started = true;
                 micButton.classList.remove('start-button');
+                if (saves && saves.start()) return;     // several players: ask who it is
                 baseWelcome();
                 return;
             }
